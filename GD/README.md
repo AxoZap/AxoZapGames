@@ -4,8 +4,10 @@ The same source supports two separate Windows packages:
 
 | Geometry Dash | SDK / loader | Package |
 | --- | --- | --- |
-| 2.2081 | Geode 5 | `axozap.demon_list_sync-2.2081.geode` |
-| 2.2091 | Geode 6 | `axozap.demon_list_sync-2.2091.geode` |
+| 2.2081 | Geode 5 | [Download build](releases/v1.3.1/axozap.demon_list_sync-2.2081.geode?raw=true) |
+| 2.2091 | Geode 6 | [Download build](releases/v1.3.1/axozap.demon_list_sync-2.2091.geode?raw=true) |
+
+Compiled v1.3.1 packages and their SHA-256 checksums are stored in `releases/v1.3.1/`.
 
 These packages have the same mod ID, so install only the package matching the game and Geode version. Keep the other package outside `geode/mods`. Saved settings and `axozap_auth.txt` use the same mod ID and are retained when switching versions.
 
