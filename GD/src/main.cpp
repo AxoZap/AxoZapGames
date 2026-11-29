@@ -4,7 +4,12 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/ui/Popup.hpp>
+#if defined(AXOZAP_GEODE_V6)
+#include <asp/fs/std.hpp>
+#endif
 #include <cmath>
+#include <fstream>
+#include <filesystem>
 #include <stdexcept>
 
 using namespace geode::prelude;
@@ -26,8 +31,15 @@ std::string getDemonDifficultyString(GJGameLevel* level) {
 // Helper to get admin password (checks local auth file first, then Geode setting)
 std::string getAdminPassword() {
 	auto saveFile = Mod::get()->getSaveDir() / "axozap_auth.txt";
-	if (std::filesystem::exists(saveFile)) {
-		std::ifstream file(saveFile);
+#if defined(AXOZAP_GEODE_V6)
+	auto nativeSaveFileResult = saveFile.toStdPath();
+	if (!nativeSaveFileResult) return Mod::get()->getSettingValue<std::string>("admin-password");
+	auto nativeSaveFile = std::move(nativeSaveFileResult).unwrap();
+#else
+	auto const& nativeSaveFile = saveFile;
+#endif
+	if (std::filesystem::exists(nativeSaveFile)) {
+		std::ifstream file(nativeSaveFile);
 		if (file.is_open()) {
 			std::string key;
 			std::getline(file, key);
@@ -217,7 +229,11 @@ protected:
 		std::string postUrl = fmt::format("{}/demons", apiUrl);
 
 		web::WebRequest req;
+#if defined(AXOZAP_GEODE_V6)
+		req.timeout(asp::Duration::fromSecs(15));
+#else
 		req.timeout(std::chrono::seconds(15));
+#endif
 		req.header("Content-Type", "application/json");
 		req.bodyJSON(body);
 

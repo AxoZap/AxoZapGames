@@ -22,4 +22,8 @@ endif()
 
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
+if (GEODE_VERSION VERSION_GREATER_EQUAL "6.0.0")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE AXOZAP_GEODE_V6=1)
+endif()
+
 setup_geode_mod(${PROJECT_NAME})
