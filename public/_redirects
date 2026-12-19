@@ -1,5 +1,5 @@
-/admin /gd/admin 302
-/admin/ /gd/admin 302
+/gd/admin /admin 301
+/gd/admin/ /admin 301
 /gd / 301
 /gd/ / 301
 /celeste https://neutralberry.com/ 301

@@ -28,8 +28,8 @@ export interface Demon {
 
 
 export default function App() {
-  // Check if current URL path is /Admin or /admin
-  const isAdmin = typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/gd/admin');
+  const isAdmin = typeof window !== 'undefined'
+    && window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/admin';
 
   const [demons, setDemons] = useState<Demon[]>([]);
   const [loading, setLoading] = useState(true);

@@ -6,8 +6,8 @@ A Cloudflare Pages frontend and Hono Worker API for AxoZap's Geometry Dash demon
 | --- | --- |
 | Geometry Dash | `/` |
 | Legacy Geometry Dash link | `/gd` redirects to `/` |
-| Admin shortcut | `/admin` redirects to `/gd/admin` |
-| Geometry Dash admin | `/gd/admin` |
+| Geometry Dash admin | `/admin` |
+| Legacy admin link | `/gd/admin` redirects to `/admin` |
 
 Former `/celeste` links redirect to `https://neutralberry.com/`. Celeste's frontend and API have been retired from this project. Historical D1 tables and migrations are retained.
 
@@ -31,7 +31,7 @@ The `axozap-games` Cloudflare Pages project is connected to this repository's `m
 
 Deploy the API with `npm run deploy` after authenticating Wrangler. Its binding points to the populated `axozap-games` D1 database.
 
-Cloudflare Access protects `/gd/admin`. The API validates the Access JWT before every admin write and before returning hidden entries. `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` configure this validation, with an optional `CF_ACCESS_AUD_GD` override. The native mod also retains its existing password-authenticated submission endpoint.
+Cloudflare Access protects `/admin`. The API validates the Access JWT before every admin write and before returning hidden entries. `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` configure this validation, with an optional `CF_ACCESS_AUD_GD` override. The native mod also retains its existing password-authenticated submission endpoint.
 
 Geometry Dash's optional Google Sheets append uses `GOOGLE_SERVICE_ACCOUNT`, `GOOGLE_SHEET_ID`, and `GOOGLE_SHEET_NAME`.
 
