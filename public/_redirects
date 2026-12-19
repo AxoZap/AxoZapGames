@@ -1,1 +1,7 @@
+/admin /gd/admin 302
+/admin/ /gd/admin 302
+/gd / 301
+/gd/ / 301
+/celeste https://neutralberry.com/ 301
+/celeste/* https://neutralberry.com/ 301
 /* /index.html 200

@@ -9,7 +9,6 @@ type Bindings = {
 	CF_ACCESS_TEAM_DOMAIN?: string; // e.g. "https://axozap.cloudflareaccess.com"
 	CF_ACCESS_AUD?: string;          // Shared Access application audience
 	CF_ACCESS_AUD_GD?: string;       // Optional Geometry Dash Access audience
-	CF_ACCESS_AUD_CELESTE?: string;  // Optional Celeste Access audience
 	GOOGLE_SERVICE_ACCOUNT?: string;
 	GOOGLE_SHEET_ID?: string;
 	GOOGLE_SHEET_NAME?: string;
@@ -48,9 +47,9 @@ app.use(
 
 // Validate a Cloudflare Access JWT properly using the team's public JWKS.
 // Returns true only if the token is signed by Cloudflare and the AUD matches.
-async function isAuthorized(c: any, game: "gd" | "celeste"): Promise<boolean> {
+async function isAuthorized(c: any): Promise<boolean> {
 	const teamDomain = c.env.CF_ACCESS_TEAM_DOMAIN;
-	const aud = (game === "gd" ? c.env.CF_ACCESS_AUD_GD : c.env.CF_ACCESS_AUD_CELESTE) || c.env.CF_ACCESS_AUD;
+	const aud = c.env.CF_ACCESS_AUD_GD || c.env.CF_ACCESS_AUD;
 
 	// Both secrets must be configured – fail closed if missing
 	if (!teamDomain || !aud) {
@@ -231,7 +230,7 @@ app.get("/api/health", (c) => c.json({ status: "ok" }));
 app.get("/api/gd/demons", async (c) => {
 	const sorted = await getDemons(c.env.axozap_games);
 
-	const admin = await isAuthorized(c, "gd");
+	const admin = await isAuthorized(c);
 	if (admin) {
 		return c.json(sorted);
 	}
@@ -251,7 +250,7 @@ app.post("/api/gd/demons", async (c) => {
 	!!c.env.ADMIN_PASSWORD &&
 	body.password === c.env.ADMIN_PASSWORD;
 
-	if (!validPassword && !(await isAuthorized(c, "gd"))) {
+	if (!validPassword && !(await isAuthorized(c))) {
 		return c.json({ error: "Unauthorized" }, 401);
 	}
 
@@ -272,7 +271,7 @@ app.post("/api/gd/demons", async (c) => {
 });
 
 app.put("/api/gd/demons/:id", async (c) => {
-	if (!await isAuthorized(c, "gd")) return c.json({ error: "Unauthorized" }, 401);
+	if (!await isAuthorized(c)) return c.json({ error: "Unauthorized" }, 401);
 	const id = c.req.param("id");
 	const body = await c.req.json();
 	const demon = body.demon;
@@ -285,381 +284,10 @@ app.put("/api/gd/demons/:id", async (c) => {
 });
 
 app.delete("/api/gd/demons/:id", async (c) => {
-	if (!await isAuthorized(c, "gd")) return c.json({ error: "Unauthorized" }, 401);
+	if (!await isAuthorized(c)) return c.json({ error: "Unauthorized" }, 401);
 	const id = c.req.param("id");
 	await c.env.axozap_games.prepare('DELETE FROM "Geometry Dash" WHERE id = ?').bind(Number(id)).run();
 	return c.json({ success: true });
 });
-
-export type Gold = {
-  id?: number | string;
-  placement?: number;
-  name: string;
-  difficulty: string;
-  date: string;
-  clip?: string | null;
-  hidden?: boolean | number;
-  group_name?: string | null;
-  completed?: boolean | number;
-  created_at?: string;
-};
-
-export type LevelGroup = {
-  id?: number | string;
-  placement?: number;
-  name: string;
-  description?: string | null;
-  date?: string | null;
-  url?: string | null;
-  hidden?: boolean;
-  created_at?: string;
-};
-
-
-function formatGold(row: any): Gold {
-  return {
-    id: row.id,
-    placement: row.placement != null ? Number(row.placement) : Number(row.id),
-    name: row.name,
-    difficulty: row.difficulty,
-    date: row.date != null ? String(row.date) : "",
-    clip: row.clip || null,
-    hidden: Boolean(row.hidden),
-    group_name: row.group_name ? String(row.group_name).trim() : null,
-    completed: row.completed === 0 || row.completed === false ? false : true,
-    created_at: row.created_at,
-  };
-}
-
-function formatGroup(row: any): LevelGroup {
-  return {
-    id: row.id,
-    placement: row.placement != null ? Number(row.placement) : Number(row.id),
-    name: row.name,
-    description: row.description || null,
-    date: row.date || null,
-    url: row.url || null,
-    hidden: Boolean(row.hidden),
-    created_at: row.created_at,
-  };
-}
-
-const hasCompletionDate = (date: unknown): boolean =>
-  typeof date === "string" && date.trim() !== "" && date.trim().toLowerCase() !== "initial";
-
-function groupDateUpdateWhenFullyDated(db: D1Database, groupName: string, date: string) {
-  return db.prepare(`
-    UPDATE "Celeste Groups" SET date = ?
-    WHERE lower(trim(name)) = lower(trim(?))
-      AND NOT EXISTS (
-        SELECT 1 FROM "Celeste"
-        WHERE lower(trim(group_name)) = lower(trim(?))
-          AND (date IS NULL OR trim(date) = '' OR lower(trim(date)) = 'initial')
-      )
-  `).bind(date, groupName, groupName);
-}
-
-// GET golds
-async function handleGetGolds(c: any) {
-  const admin = await isAuthorized(c, "celeste");
-  const db = c.env.axozap_games;
-
-  let query = "SELECT * FROM \"Celeste\" ORDER BY placement ASC, id ASC";
-  if (!admin) {
-    query = `SELECT gold.* FROM "Celeste" AS gold
-      WHERE gold.hidden = 0
-        AND NOT EXISTS (
-          SELECT 1 FROM "Celeste Groups" AS grp
-          WHERE grp.hidden = 1
-            AND lower(trim(grp.name)) = lower(trim(gold.group_name))
-        )
-      ORDER BY gold.placement ASC, gold.id ASC`;
-  }
-
-  const { results } = await db.prepare(query).all();
-  const list = (results || []).map(formatGold);
-
-  return c.json(list);
-}
-
-app.get("/api/celeste/golds", handleGetGolds);
-
-// POST gold (Admin only)
-async function handlePostGold(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const body = await c.req.json();
-  const gold = body.gold || body;
-  const db = c.env.axozap_games;
-
-  let placement = gold.placement;
-  if (placement == null) {
-    const maxRow: any = await db
-      .prepare("SELECT COALESCE(MAX(placement), 0) AS maxP FROM \"Celeste\"")
-      .first();
-    placement = (maxRow?.maxP || 0) + 1;
-  }
-
-  const name = String(gold.name || "").trim();
-  const difficulty = String(gold.difficulty || "Easy").trim();
-  const date = String(gold.date || "Initial").trim() || "Initial";
-  const clip = gold.clip ? String(gold.clip).trim() : null;
-  const hidden = gold.hidden ? 1 : 0;
-  const group_name = gold.group_name && String(gold.group_name).trim() ? String(gold.group_name).trim() : null;
-  const completed = gold.completed === false || gold.completed === 0 ? 0 : 1;
-
-  const insert = db.prepare(
-    "INSERT INTO \"Celeste\" (placement, name, difficulty, date, clip, hidden, group_name, completed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  ).bind(placement, name, difficulty, date, clip, hidden, group_name, completed);
-  const result = group_name && hasCompletionDate(date)
-    ? (await db.batch([insert, groupDateUpdateWhenFullyDated(db, group_name, date)]))[0]
-    : await insert.run();
-
-  const newId = result.meta?.last_row_id;
-  const created: any = await db
-    .prepare("SELECT * FROM \"Celeste\" WHERE id = ?")
-    .bind(newId)
-    .first();
-
-  return c.json(formatGold(created || { id: newId, placement, name, difficulty, date, clip, hidden, group_name, completed }), 201);
-}
-
-app.post("/api/celeste/golds", handlePostGold);
-
-// PUT gold (Admin only)
-async function handlePutGold(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const id = Number(c.req.param("id"));
-  const body = await c.req.json();
-  const gold = body.gold || body;
-  const db = c.env.axozap_games;
-
-  const name = String(gold.name || "").trim();
-  const difficulty = String(gold.difficulty || "Easy").trim();
-  const date = String(gold.date || "Initial").trim() || "Initial";
-  const clip = gold.clip ? String(gold.clip).trim() : null;
-  const hidden = gold.hidden ? 1 : 0;
-  const placement = gold.placement != null ? Number(gold.placement) : null;
-  const group_name = gold.group_name && String(gold.group_name).trim() ? String(gold.group_name).trim() : null;
-  const completed = gold.completed === false || gold.completed === 0 ? 0 : 1;
-  const previous: any = await db.prepare("SELECT date FROM \"Celeste\" WHERE id = ?").bind(id).first();
-  if (!previous) return c.json({ error: "Golden strawberry not found" }, 404);
-
-  const update = placement != null
-    ? db.prepare(
-        "UPDATE \"Celeste\" SET placement = ?, name = ?, difficulty = ?, date = ?, clip = ?, hidden = ?, group_name = ?, completed = ? WHERE id = ?"
-      )
-      .bind(placement, name, difficulty, date, clip, hidden, group_name, completed, id)
-    : db.prepare(
-        "UPDATE \"Celeste\" SET name = ?, difficulty = ?, date = ?, clip = ?, hidden = ?, group_name = ?, completed = ? WHERE id = ?"
-      )
-      .bind(name, difficulty, date, clip, hidden, group_name, completed, id);
-
-  if (group_name && !hasCompletionDate(previous?.date) && hasCompletionDate(date)) {
-    await db.batch([update, groupDateUpdateWhenFullyDated(db, group_name, date)]);
-  } else {
-    await update.run();
-  }
-
-  const updated: any = await db
-    .prepare("SELECT * FROM \"Celeste\" WHERE id = ?")
-    .bind(id)
-    .first();
-
-  return c.json(formatGold(updated));
-}
-
-app.put("/api/celeste/golds/:id", handlePutGold);
-
-// DELETE gold (Admin only)
-async function handleDeleteGold(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const id = Number(c.req.param("id"));
-  const db = c.env.axozap_games;
-
-  await db.prepare("DELETE FROM \"Celeste\" WHERE id = ?").bind(id).run();
-  return c.json({ success: true, id });
-}
-
-app.delete("/api/celeste/golds/:id", handleDeleteGold);
-
-// GET /groups
-async function handleGetGroups(c: any) {
-  const db = c.env.axozap_games;
-  const admin = await isAuthorized(c, "celeste");
-  const query = admin
-    ? "SELECT * FROM \"Celeste Groups\" ORDER BY placement ASC, id ASC"
-    : "SELECT * FROM \"Celeste Groups\" WHERE hidden = 0 ORDER BY placement ASC, id ASC";
-  const { results } = await db.prepare(query).all();
-  return c.json((results || []).map(formatGroup));
-}
-app.get("/api/celeste/groups", handleGetGroups);
-
-// POST /reorder (Admin only) - update placements for golds and/or groups in batch
-async function handleReorder(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const body = await c.req.json();
-  const db = c.env.axozap_games;
-
-  // { goldOrders: [{ id: 1, placement: 1 }, ...], groupOrders: [{ id: 2, placement: 1 }, ...] }
-  const goldOrders: Array<{ id: number | string; placement: number }> = body.goldOrders || [];
-  const groupOrders: Array<{ id: number | string; placement: number }> = body.groupOrders || [];
-
-  const statements: any[] = [];
-
-  for (const item of goldOrders) {
-    statements.push(
-      db.prepare("UPDATE \"Celeste\" SET placement = ? WHERE id = ?").bind(Number(item.placement), Number(item.id))
-    );
-  }
-
-  for (const item of groupOrders) {
-    statements.push(
-      db.prepare("UPDATE \"Celeste Groups\" SET placement = ? WHERE id = ?").bind(Number(item.placement), Number(item.id))
-    );
-  }
-
-  if (statements.length > 0) {
-    await db.batch(statements);
-  }
-
-  return c.json({ success: true });
-}
-app.post("/api/celeste/reorder", handleReorder);
-
-// POST /groups (Admin only)
-async function handlePostGroup(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const body = await c.req.json();
-  const group = body.group || body;
-  const db = c.env.axozap_games;
-
-  const name = String(group.name || "").trim();
-  if (!name) {
-    return c.json({ error: "Group name is required" }, 400);
-  }
-
-  const description = group.description ? String(group.description).trim() : null;
-  const date = group.date ? String(group.date).trim() : null;
-  const url = group.url ? String(group.url).trim() : null;
-  const hidden = group.hidden ? 1 : 0;
-  try {
-    const result = await db
-      .prepare(
-        "INSERT INTO \"Celeste Groups\" (name, description, date, url, hidden) VALUES (?, ?, ?, ?, ?)"
-      )
-      .bind(name, description, date, url, hidden)
-      .run();
-
-    const newId = result.meta?.last_row_id;
-    const created: any = await db
-      .prepare("SELECT * FROM \"Celeste Groups\" WHERE id = ?")
-      .bind(newId)
-      .first();
-
-    return c.json(formatGroup(created || { id: newId, name, description, date, url, hidden }), 201);
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to create group" }, 400);
-  }
-}
-app.post("/api/celeste/groups", handlePostGroup);
-
-// PUT /groups/:id (Admin only) - Also cascades name updates to golds.group_name
-async function handlePutGroup(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const id = Number(c.req.param("id"));
-  const body = await c.req.json();
-  const group = body.group || body;
-  const db = c.env.axozap_games;
-
-  const existing: any = await db
-    .prepare("SELECT * FROM \"Celeste Groups\" WHERE id = ?")
-    .bind(id)
-    .first();
-
-  if (!existing) {
-    return c.json({ error: "Group not found" }, 404);
-  }
-
-  const oldName = existing.name;
-  const newName = String(group.name || "").trim();
-  if (!newName) {
-    return c.json({ error: "Group name is required" }, 400);
-  }
-
-  const description = group.description ? String(group.description).trim() : null;
-  const date = group.date ? String(group.date).trim() : null;
-  const url = group.url ? String(group.url).trim() : null;
-  const hidden = group.hidden ? 1 : 0;
-  try {
-    const updateGroup = db.prepare(
-      "UPDATE \"Celeste Groups\" SET name = ?, description = ?, date = ?, url = ?, hidden = ? WHERE id = ?"
-    ).bind(newName, description, date, url, hidden, id);
-
-    // If group name changed, cascade to all gold levels in this group
-    if (oldName !== newName) {
-      const renameGolds = db.prepare(
-        "UPDATE \"Celeste\" SET group_name = ? WHERE lower(trim(group_name)) = lower(trim(?))"
-      ).bind(newName, oldName);
-      await db.batch([updateGroup, renameGolds]);
-    } else {
-      await updateGroup.run();
-    }
-
-    const updated: any = await db
-      .prepare("SELECT * FROM \"Celeste Groups\" WHERE id = ?")
-      .bind(id)
-      .first();
-
-    return c.json(formatGroup(updated));
-  } catch (err: any) {
-    return c.json({ error: err.message || "Failed to update group" }, 400);
-  }
-}
-app.put("/api/celeste/groups/:id", handlePutGroup);
-
-// DELETE /groups/:id (Admin only)
-async function handleDeleteGroup(c: any) {
-  if (!(await isAuthorized(c, "celeste"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-
-  const id = Number(c.req.param("id"));
-  const db = c.env.axozap_games;
-
-  const existing: any = await db
-    .prepare("SELECT * FROM \"Celeste Groups\" WHERE id = ?")
-    .bind(id)
-    .first();
-
-  if (existing) {
-    // Ungroup levels belonging to this group
-    await db.batch([
-      db.prepare("UPDATE \"Celeste\" SET group_name = NULL WHERE lower(trim(group_name)) = lower(trim(?))").bind(existing.name),
-      db.prepare("DELETE FROM \"Celeste Groups\" WHERE id = ?").bind(id),
-    ]);
-  }
-
-  return c.json({ success: true, id });
-}
-app.delete("/api/celeste/groups/:id", handleDeleteGroup);
-
 
 export default app;
